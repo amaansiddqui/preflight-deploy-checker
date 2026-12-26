@@ -1,62 +1,114 @@
-"use client";
+import { ArrowRight, Braces, ChevronDown, CircleCheck, Clock3, Database, FileBox, Globe2,
+  LockKeyhole, ScanLine, Terminal, TriangleAlert } from "lucide-react";
+import { Flight } from "./flight";
+import { SampleReport } from "./sample-report";
+import { dashboardReport, sample } from "./dashboard";
+import { readiness } from "./score";
 
-import { useState } from "react";
-import { envGuard, exampleKeys } from "../core/envGuard";
-import { migrationLint } from "../core/migrationLint";
-import { proxyPortCheck } from "../core/proxyPortCheck";
-import { packageCheck } from "../core/packageCheck";
-import { report } from "../core/types";
+const checks = [
+  { name: "Env Guard", icon: Braces, text: "Compare environment keys in your app with .env.example. Find missing declarations and unused keys." },
+  { name: "Proxy & Port", icon: Globe2, text: "Match Nginx and Apache targets to your app port. Check upstream servers, headers and health routes." },
+  { name: "Migration Lint", icon: Database, text: "Spot destructive SQL, including dropped tables and updates or deletes without a WHERE clause." },
+  { name: "Build Config", icon: FileBox, text: "Check package scripts, Node.js compatibility, production dependencies and lockfile presence." }
+];
 
-const sample = {
-  ".env.example": "PORT=\nDATABASE_URL=",
-  "Application source": "const port = process.env.PORT;\nconst db = process.env.DATABASE_URL;",
-  "Nginx or Apache": "location / {\n  proxy_pass http://localhost:8080;\n}",
-  "SQL migration": "DELETE FROM sessions WHERE expired = true;",
-  "package.json": JSON.stringify({ name: "api", version: "1.0.0", scripts: {
-    build: "tsc", start: "node dist/index.js" }, engines: { node: ">=20" } }, null, 2)
-};
+const steps = [
+  ["Paste or Scan", "Open the dashboard with sanitized snippets or run the CLI against a local project."],
+  ["Run Static Heuristics", "Preflight checks your inputs as you edit. Each finding includes a severity and a suggested fix."],
+  ["Resolve & Deploy", "Review warnings, resolve failures and rerun the checks before your usual deployment tests."]
+];
 
-export default function Dashboard() {
-  const [inputs, setInputs] = useState<Record<string, string>>(sample);
-  const [port, setPort] = useState("3000");
-  const { results, counts } = report([
-    ...envGuard(inputs["Application source"], exampleKeys(inputs[".env.example"])),
-    ...proxyPortCheck(inputs["Nginx or Apache"], Number(port)),
-    ...migrationLint(inputs["SQL migration"]),
-    ...packageCheck(inputs["package.json"])
-  ]);
-  return <main className="mx-auto max-w-6xl px-5 py-10">
-    <header className="mb-8">
-      <p className="text-sm font-bold tracking-widest text-teal-700">PREFLIGHT / DEPLOY CHECKER</p>
-      <h1 className="mt-3 text-4xl font-bold tracking-tight">Deployment checks</h1>
-      <p className="mt-2 text-slate-600">Edit the sample to check your configuration locally. Use blank values and remove secrets before pasting.</p>
-    </header>
-    <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
-      <section className="space-y-5 rounded-2xl bg-white p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <label className="font-semibold">App PORT <input className="ml-2 w-24" type="number" value={port} onChange={e => setPort(e.target.value)} /></label>
-          <button className="cursor-pointer text-sm font-bold text-teal-700" onClick={() => { setInputs(sample); setPort("3000"); }}>Reset sample</button>
-        </div>
-        {Object.entries(inputs).map(([name, value]) =>
-          <label key={name} className="block text-sm font-semibold">{name}
-            <textarea spellCheck={false} value={value} onChange={e => {
-              const text = e.target.value;
-              setInputs({ ...inputs, [name]: name === ".env.example"
-                ? text.replace(/=.*/g, "=") : text });
-            }} />
-          </label>)}
-      </section>
-      <aside aria-live="polite" className="order-first rounded-2xl bg-white p-6 shadow-sm lg:sticky lg:top-6 lg:order-last">
-        <h2 className="text-xl font-bold">Live report</h2>
-        <div className="my-5 flex gap-5 font-semibold">
-          {Object.entries(counts).map(([status, count]) => <span key={status} data-status={status}>{count} {status}</span>)}
-        </div>
-        {results.map((row, i) => <div key={i} className="border-t border-slate-200 py-4">
-          <div className="flex justify-between text-xs font-bold uppercase tracking-wider">{row.category}
-            <span data-status={row.severity}>{row.severity}</span></div>
-          <p className="mt-1 break-words text-sm text-slate-600">{row.message}</p>
+const questions = [
+  ["Can I run Preflight in CI?", "Yes. Install dependencies with npm ci, then run the CLI with --format json. It exits with code 1 on failures. Use --fail-on warn to block warnings too."],
+  ["How is the readiness score calculated?", "Each of the four categories contributes up to 25 points. Its worst finding determines the credit. A pass earns 25, a warning earns 12.5 and a failure earns 0. The total rounds to the nearest integer. A single failure always blocks readiness."],
+  ["Do I need to share my .env file?", "No. Use .env.example with blank assignments. Preflight compares names only and never needs your production secrets."],
+  ["Can I ignore project-specific checks?", "The CLI reads .preflightrc.json from the target directory. Use ignoreRules for rule IDs, ignorePaths for path patterns and ignoreEnvKeys for specific key names."]
+];
+
+function Preview({ score }: { score: number }) {
+  return <figure className="preview" aria-label="Example deployment check">
+    <figcaption className="previewTop">
+      <span className="flex items-center gap-3"><i className="dot"/>HEURISTICS COMPLETE</span>
+      <span className="flex items-center gap-2"><Clock3 size={14}/>0.02s</span>
+    </figcaption>
+    <div className="previewBody">
+      <div className="checkRows">
+        {checks.map(({ name, icon: Icon }, index) => <div key={name} className="checkRow">
+          <Icon size={20} className="accent"/>{name}
+          {index === 2 ? <span data-tone="warn"><TriangleAlert size={16}/>1 Warn</span>
+            : <span data-tone="pass"><CircleCheck size={16}/>Pass</span>}
         </div>)}
-      </aside>
+      </div>
+      <div className="gauge">
+        <svg viewBox="0 0 160 160" aria-hidden="true">
+          <circle cx="80" cy="80" r="78" stroke="#554379" strokeDasharray="1 5"/>
+          <circle cx="80" cy="80" r="68" stroke="#2b263e" strokeWidth="9"/>
+          <circle cx="80" cy="80" r="68" pathLength="100" stroke="#9466ff" strokeWidth="9"
+            strokeDasharray={score + " 100"} strokeLinecap="round" transform="rotate(-90 80 80)"/>
+        </svg>
+        <strong>{score}<small> / 100</small></strong>
+        <span>Readiness</span>
+      </div>
     </div>
+  </figure>;
+}
+
+export default function Home() {
+  const preset = sample("passing");
+  const incomplete = dashboardReport({ ...preset, sql: "" });
+  return <main className="frame home">
+    <section className="hero">
+      <Flight/>
+      <div className="heroCopy">
+        <h1>Find what breaks<br/> your deploy before<br/> <span>your deploy does.</span></h1>
+        <p>Static deployment readiness heuristics for modern web applications. Inspect environment variables, reverse proxy ports, missing lockfiles, and database migration risks before shipping to production.</p>
+        <div className="flex flex-wrap gap-3">
+          <a className="action primary" href="/dashboard">Open Interactive Dashboard <ArrowRight size={18}/></a>
+          <a className="action" href="#cli"><Terminal size={18}/>View CLI Usage</a>
+        </div>
+      </div>
+    </section>
+    <Preview score={readiness(incomplete)}/>
+    <section id="checks" className="section">
+      <h2>What Preflight checks</h2>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {checks.map(({ name, icon: Icon, text }) => <article key={name} className="card feature">
+          <Icon size={25} className="accent"/><h3>{name}</h3><p>{text}</p>
+        </article>)}
+      </div>
+    </section>
+    <section id="how-it-works" className="section">
+      <h2>How it works</h2>
+      <ol className="grid gap-7 md:grid-cols-3">
+        {steps.map(([name, description], i) => <li key={name}>
+          <span className="accent font-mono text-sm">0{i+1}</span><h3>{name}</h3><p>{description}</p>
+        </li>)}
+      </ol>
+      <div className="card terminal" id="cli">
+        <h3><Terminal size={18}/>CLI usage</h3>
+        <p>Run from the Preflight directory. Replace the path and port with your app’s settings.</p>
+        <pre><code>npm ci{"\n"}npm run check -- --dir ../my-app --port 3000{"\n"}npm run --silent check -- --dir ../my-app --format json --fail-on warn</code></pre>
+      </div>
+    </section>
+    <section id="sample-report" className="section">
+      <h2>Sample report</h2>
+      <SampleReport before={incomplete} after={dashboardReport(preset)}/>
+    </section>
+    <section id="limits" className="section">
+      <h2>Limits</h2>
+      <div className="grid gap-8 md:grid-cols-2">
+        <div><h3><ScanLine size={20}/>Static analysis</h3>
+          <p>Preflight never runs migrations, opens ports or starts your app. Dynamic keys, generated configs and SQL dialects can escape detection. Test in staging before shipping.</p></div>
+        <div><h3><LockKeyhole size={20}/>Local execution</h3>
+          <p>The dashboard checks only the text you provide. Files stay in your browser and nothing is uploaded. Remove credentials first and use the CLI for directory scans.</p></div>
+      </div>
+    </section>
+    <section id="faq" className="section">
+      <h2>FAQ</h2>
+      {questions.map(([question, answer]) => <details key={question} className="question">
+        <summary>{question}<ChevronDown className="chevron" size={19}/></summary><p>{answer}</p>
+      </details>)}
+    </section>
+    <footer>Preflight <a href="/dashboard">Open Dashboard <ArrowRight size={16}/></a></footer>
   </main>;
 }

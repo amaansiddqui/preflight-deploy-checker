@@ -1,48 +1,46 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { envGuard, exampleKeys } from "../core/envGuard";
-import { proxyPortCheck } from "../core/proxyPortCheck";
-import { migrationLint } from "../core/migrationLint";
-import { packageCheck } from "../core/packageCheck";
-import { report } from "../core/types";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { jsonReport, locationOf, type PreflightReport } from "../core/types";
+import { scan } from "./scan";
 
-function scan(root: string, port: number) {
-  const source: string[] = [], configs: string[] = [], migrations: string[] = [];
-  let manifest = "", keys: string[] = [];
-  function visit(dir: string) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const name = entry.name;
-      const path = join(dir, name);
-      if (entry.isDirectory()) {
-        if (!["node_modules", ".git", ".next", "dist", "coverage", "tests", "__tests__", "out"].includes(name))
-          visit(path);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      const read = () => readFileSync(path, "utf8");
-      if (dir === root && name === ".env.example") keys = exampleKeys(read());
-      else if (name.startsWith(".env")) continue;
-      else if (dir === root && name === "package.json") manifest = read();
-      else if (/\.[cm]?[jt]sx?$/i.test(name) && !/\.(test|spec)\./.test(name)) source.push(read());
-      else if (/\.conf$|^\.htaccess$/i.test(name)) configs.push(read());
-      else if (/\.sql$/i.test(name)) migrations.push(read());
-    }
+const usage = "npm run check -- [--dir <path>] [--port <1-65535>] [--format text|json] [--fail-on fail|warn]";
+
+function renderText({ results, counts }: PreflightReport) {
+  const colors = { fail: 31, warn: 33, pass: 32 };
+  for (const row of results) {
+    const label = row.severity.toUpperCase();
+    const icon = process.stdout.isTTY && process.stdout.hasColors()
+      ? "\x1b[" + colors[row.severity] + "m" + label + "\x1b[0m" : label;
+    console.log(icon, row.id, locationOf(row), "-", row.message);
+    if (row.severity !== "pass") console.log("     " + row.suggestion);
   }
-  visit(root);
-  return report([
-    ...envGuard(source.join("\n"), keys),
-    ...proxyPortCheck(configs.join("\n"), port),
-    ...migrationLint(migrations.join("\n;\n")),
-    ...packageCheck(manifest)
-  ]);
+  console.log(counts.pass, "pass |", counts.warn, "warn |", counts.fail, "fail");
+}
+
+function main(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, options: {
+      dir: { type: "string" }, port: { type: "string" },
+      format: { type: "string", default: "text" },
+      "fail-on": { type: "string", default: "fail" }, help: { type: "boolean", short: "h" }
+    }
+  });
+  if (values.help) { console.log(usage); return 0; }
+  const port = values.port ?? positionals[1] ?? "3000";
+  const dir = values.dir ?? positionals[0] ?? ".";
+  if (!dir || positionals.length > 2 || (values.dir !== undefined && positionals.length) ||
+      (values.port !== undefined && positionals[1] !== undefined) ||
+      !/^\d+$/.test(port) || +port < 1 || +port > 65535 ||
+      !["text", "json"].includes(values.format) || !["warn", "fail"].includes(values["fail-on"])) throw new Error();
+  const result = scan(resolve(dir), Number(port));
+  if (values.format === "json") console.log(jsonReport(result));
+  else renderText(result);
+  return result.status === "fail" || (values["fail-on"] === "warn" && result.status === "warn") ? 1 : 0;
 }
 
 try {
-  const { results, counts } = scan(resolve(process.argv[2] ?? "."), Number(process.argv[3] ?? 3000));
-  for (const row of results) console.log(row.severity.toUpperCase(), row.category, "-", row.message);
-  console.log(counts.pass, "pass |", counts.warn, "warn |", counts.fail, "fail");
-  process.exitCode = counts.fail ? 1 : 0;
+  process.exitCode = main(process.argv.slice(2));
 } catch {
-  console.error("FAIL - Cannot read target directory or files");
-  process.exitCode = 1;
+  console.error("Cannot run checks. Verify arguments, directory access and .preflightrc.json.\n" + usage);
+  process.exitCode = 2;
 }

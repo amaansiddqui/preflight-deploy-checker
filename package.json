@@ -2,18 +2,40 @@
   "name": "preflight-deploy-checker",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=20.19.0" },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
     "test": "vitest run",
     "check": "tsx src/cli/index.ts"
   },
-  "dependencies": {"next":"^16","react":"^19","react-dom":"^19"},
+  "dependencies": {
+    "@babel/parser": "^7.28.0",
+    "@babel/types": "^7.29.20",
+    "lucide-react": "^0.545.0",
+    "next": "^16",
+    "picomatch": "^4.0.7",
+    "react": "^19",
+    "react-dom": "^19",
+    "semver": "^7.8.6"
+  },
   "devDependencies": {
-    "@types/node":"^20","@types/react":"^19","@types/react-dom":"^19",
-    "typescript":"~5.9.3","tsx":"^4","vitest":"^4","vite":"^7",
-    "tailwindcss":"^4","@tailwindcss/postcss":"^4","postcss":"^8"
+    "@tailwindcss/postcss": "^4",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^20",
+    "@types/picomatch": "^4.0.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/semver": "^7.7.0",
+    "jsdom": "^26.1.0",
+    "postcss": "^8",
+    "tailwindcss": "^4",
+    "tsx": "^4",
+    "typescript": "~5.9.3",
+    "vite": "^7",
+    "vitest": "^4"
   }
 }
