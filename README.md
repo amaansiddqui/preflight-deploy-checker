@@ -1,4 +1,4 @@
-# Preflight deploy checker
+# preflight-deploy-checker
 
 Check environment declarations, reverse proxy ports, SQL migrations and Node package metadata before a deployment.
 
