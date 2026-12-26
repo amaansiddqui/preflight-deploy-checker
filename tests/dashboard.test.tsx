@@ -141,3 +141,73 @@ test("rejects oversized, mismatched and binary inputs", async () => {
   await expect(readLocal("sql", fileOf("bad.js", ""))).rejects.toThrow();
   await expect(readLocal("sql", fileOf("bad.sql", "\0"))).rejects.toThrow();
 });
+
+test("GitHub source sends only scan options, reuses results and preserves pasted code", async () => {
+  const data = { ...dashboardReport(sample("passing")), repo: "example/web", branch: "trunk",
+    filesScanned: 8, skippedFiles: 2 };
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => data });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Dashboard/>);
+  fireEvent.click(tab("App Code"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "const localOnly = 42;" } });
+  fireEvent.click(button("Scan GitHub Repo"));
+  expect(button("Export JSON Report").hasAttribute("disabled")).toBe(true);
+  const repoUrl = "https://github.com/example/web";
+  fireEvent.change(screen.getByLabelText(/GitHub Repo URL/), { target: { value: repoUrl } });
+  fireEvent.click(button("Scan Repo"));
+  expect(button("Scanning…").matches(":disabled")).toBe(true);
+  expect(await screen.findByText("example/web")).toBeTruthy();
+  expect(screen.getByText("trunk")).toBeTruthy();
+  expect(screen.getByText("8 files inspected")).toBeTruthy();
+  expect(screen.getByText(/2 eligible files skipped/)).toBeTruthy();
+  expect(screen.getByText("Ready")).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledWith("/api/scan-repo", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ repoUrl, port: 3000 })
+  }));
+  expect(button("Export JSON Report").hasAttribute("disabled")).toBe(false);
+  fireEvent.click(button("Copy Markdown Summary"));
+  expect(await screen.findByText("Markdown copied")).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("example/web"));
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("4 pass"));
+  fireEvent.change(screen.getByLabelText(/Expected Port/), { target: { value: "4000" } });
+  expect(screen.queryByText("example/web")).toBeNull();
+  fireEvent.click(button("Paste Configs"));
+  expect(screen.getByDisplayValue("const localOnly = 42;")).toBeTruthy();
+});
+
+test("invalid URLs stay local and GitHub and network errors appear inline", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Repository not found" }) })
+    .mockRejectedValueOnce(new Error("internal details"));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Dashboard/>);
+  fireEvent.click(button("Scan GitHub Repo"));
+  const url = screen.getByLabelText(/GitHub Repo URL/);
+  fireEvent.change(url, { target: { value: "https://other.test/foo/bar" } });
+  fireEvent.click(button("Scan Repo"));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(fetcher).not.toHaveBeenCalled();
+  const repoUrl = "https://github.com/example/web";
+  fireEvent.change(url, { target: { value: repoUrl } });
+  fireEvent.change(screen.getByLabelText(/Branch/), { target: { value: "feature/UI" } });
+  fireEvent.change(screen.getByLabelText(/Expected Port/), { target: { value: "8080" } });
+  fireEvent.click(button("Scan Repo"));
+  expect(await screen.findByText("Repository not found")).toBeTruthy();
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ repoUrl, branch: "feature/UI", port: 8080 });
+  fireEvent.click(button("Scan Repo"));
+  expect(await screen.findByText(/Could not reach the scanner/)).toBeTruthy();
+  expect(screen.queryByText("internal details")).toBeNull();
+});
+
+test("switching back to paste mode cancels an in-flight remote request", () => {
+  const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Dashboard/>);
+  fireEvent.click(button("Scan GitHub Repo"));
+  fireEvent.change(screen.getByLabelText(/GitHub Repo URL/), { target: { value: "https://github.com/example/web" } });
+  fireEvent.click(button("Scan Repo"));
+  fireEvent.click(button("Paste Configs"));
+  expect(vi.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(screen.getByText("Blocked")).toBeTruthy();
+});

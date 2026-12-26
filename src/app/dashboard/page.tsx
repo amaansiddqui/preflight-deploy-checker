@@ -4,12 +4,14 @@ import { useMemo, useRef, useState } from "react";
 import {
   Check, ChevronDown, CircleCheck, CircleX, Clipboard,
   CodeXml, Download, Eraser, FileCode2, FileJson, FlaskConical, LockKeyhole,
-  Moon, ArrowLeft, Upload, Sun, TriangleAlert, Gauge, ListChecks
+  Moon, ArrowLeft, Upload, Sun, TriangleAlert, Gauge, ListChecks, Github
 } from "lucide-react";
 import { jsonReport, locationOf, markdownReport, type CheckResult, type Severity } from "../../core/types";
 import { dashboardReport, sample, sanitizeExample, tabs, type Filter, type Tab } from "../dashboard";
 import { readiness } from "../score";
 import { accept, readLocal } from "./files";
+import { RepoForm } from "./repo-form";
+import type { RepoReport } from "../../core/githubScan";
 
 const states = {
   pass: { name: "Pass", label: "Ready", icon: CircleCheck },
@@ -33,7 +35,7 @@ function Finding({ item }: { item: CheckResult }) {
       <Icon size={19} data-tone={item.severity} className="shrink-0" />
       <span className="min-w-0 grow">
         <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{item.message}</span>
-        <span className="muted mt-1 block font-mono text-xs">{locationOf(item)}</span>
+        <span className="muted mt-1 block font-mono text-xs [overflow-wrap:anywhere]">{locationOf(item)}</span>
       </span>
       <span data-tone={item.severity} className="tag">{states[item.severity].name}</span>
       <ChevronDown className="chevron muted shrink-0" size={16}/>
@@ -56,10 +58,23 @@ export default function Dashboard() {
   const upload = useRef<HTMLInputElement>(null);
   const revision = useRef(0);
   const gutter = useRef<HTMLDivElement>(null);
-  const report = useMemo(() => dashboardReport(input), [input]);
-  const empty = keys.every(key => !input[key].trim());
+  const [github, setGithub] = useState(false);
+  const [remote, setRemote] = useState<RepoReport | null>(null);
+  const manual = useMemo(() => dashboardReport(input), [input]);
+  const report = github && remote ? remote : manual;
+  const empty = github ? !remote : keys.every(key => !input[key].trim());
+  const showEditor = !github && view === "input";
   const visible = empty ? [] : order.flatMap(s => report.results.filter(r => r.severity === s && (filter === "all" || s === filter)));
   const lines = input[tab].split("\n").length;
+
+  function switchMode(next: boolean) {
+    if (next === github) return;
+    revision.current++;
+    setGithub(next);
+    setRemote(null);
+    setFilter("all");
+    setNotice("");
+  }
 
   function load(mode: Parameters<typeof sample>[0]) {
     revision.current++;
@@ -81,7 +96,8 @@ export default function Dashboard() {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(markdownReport(report));
+      const source = remote ? `\n\nRepo \`${remote.repo}\` · branch \`${remote.branch}\` · ${remote.filesScanned} files inspected · ${remote.skippedFiles} skipped` : "";
+      await navigator.clipboard.writeText(markdownReport(report) + source);
       setNotice("Markdown copied");
     } catch {
       setNotice("Clipboard unavailable. Check browser permissions.");
@@ -110,7 +126,8 @@ export default function Dashboard() {
     <main className="frame py-7 md:py-10">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <a href="/" className="back"><ArrowLeft size={16}/>Back to Home</a>
-        <span className="privacy"><LockKeyhole size={15}/>Private &amp; Local - No code ever leaves your browser</span>
+        <span className="privacy">{github ? <><Github size={15}/>Public GitHub · Server scan</> :
+          <><LockKeyhole size={15}/>Private &amp; Local - No code ever leaves your browser</>}</span>
       </div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold tracking-tight">Deployment readiness</h1>
@@ -123,6 +140,15 @@ export default function Dashboard() {
           <button disabled={empty} className="action primary" onClick={download}><Download size={16}/>Export JSON Report</button>
         </div>
       </div>
+      <div className="modes sources mb-5" role="group" aria-label="Scan source">
+        <button aria-pressed={!github} onClick={() => switchMode(false)}><Clipboard size={16}/>Paste Configs</button>
+        <button aria-pressed={github} onClick={() => switchMode(true)}><Github size={16}/>Scan GitHub Repo</button>
+      </div>
+      {github && <RepoForm report={remote} onReport={value => {
+        setRemote(value);
+        setFilter("all");
+      }}/>}
+      {(!github || remote) && <>
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-5" aria-live="polite">
         <div className="card metric">
           <div><p className="muted text-sm">Overall Score</p>
@@ -142,7 +168,7 @@ export default function Dashboard() {
           </div>;
         })}
       </div>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      {!github && <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="modes" role="tablist" aria-label="Workspace">
           {(["input", "results"] as const).map(mode =>
             <button key={mode} id={"mode-" + mode} role="tab" aria-selected={view === mode} aria-controls="workspace"
@@ -162,10 +188,11 @@ export default function Dashboard() {
           <button className="action small" onClick={() => load("broken")}><FlaskConical size={15} data-tone="warn"/>Load Broken Preset</button>
           <button className="action small" onClick={() => load("clear")}><Eraser size={14}/>Clear</button>
         </div>
-      </div>
-      <div role="tabpanel" id="workspace" aria-labelledby={"mode-" + view}
-        className={view === "input" ? "grid items-start gap-5 lg:grid-cols-[1.12fr_1fr]" : "results"}>
-        {view === "input" && <section className="card min-w-0">
+      </div>}
+      <div role={github ? "region" : "tabpanel"} id="workspace" aria-labelledby={github ? undefined : "mode-" + view}
+        aria-label={github ? "Results View" : undefined}
+        className={showEditor ? "grid items-start gap-5 lg:grid-cols-[1.12fr_1fr]" : "results"}>
+        {showEditor && <section className="card min-w-0">
           <div className="panelHead flex flex-wrap items-center justify-between gap-3">
             <h2><FileCode2 size={19}/>Inputs</h2>
             <input hidden type="file" ref={upload} accept={accept[tab]} aria-label="Choose local file"
@@ -215,7 +242,7 @@ export default function Dashboard() {
         </section>}
         <section className="card min-w-0">
           <div className="panelHead flex flex-wrap items-center justify-between gap-3">
-            <h2><FileJson size={19}/>Findings</h2><span className="live"><i/>Live</span>
+            <h2><FileJson size={19}/>Findings</h2><span className="live"><i/>{github ? "Complete" : "Live"}</span>
           </div>
           <div className="pills flex flex-wrap gap-2 px-5 pb-4" aria-label="Filter findings">
             {(["all", ...order] as const).map(s => <button key={s} aria-pressed={filter === s} onClick={() => setFilter(s)}>
@@ -229,6 +256,7 @@ export default function Dashboard() {
         </section>
       </div>
       <div className="muted mt-4 text-xs">Each category earns 25 for pass, 12.5 for warn or 0 for fail. The worst finding in each category sets its score.</div>
+      </>}
       <div role="status">{notice && <p className="toast">{notice}</p>}</div>
     </main>
   </div>;

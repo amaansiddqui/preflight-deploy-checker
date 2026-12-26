@@ -19,6 +19,9 @@ test("navigation, mobile menu and calls to action point to the correct routes an
   fireEvent.keyDown(toggle, { key: "Escape" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Find what breaks your deploy before your deploy does.");
+  const flow = screen.getByText(/Scan a public GitHub repository/).closest("section");
+  expect(flow?.id).toBe("how-it-works");
+  expect(flow?.querySelector("a")?.getAttribute("href")).toBe("/dashboard");
 });
 
 test("sample report shows the impact of adding a migration and FAQ expands", () => {

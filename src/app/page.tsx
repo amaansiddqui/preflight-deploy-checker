@@ -13,7 +13,7 @@ const checks = [
 ];
 
 const steps = [
-  ["Paste or Scan", "Open the dashboard with sanitized snippets or run the CLI against a local project."],
+  ["Paste or Scan", "Scan a public GitHub repository, paste sanitized snippets in the dashboard or run the CLI on a local project."],
   ["Run Static Heuristics", "Preflight checks your inputs as you edit. Each finding includes a severity and a suggested fix."],
   ["Resolve & Deploy", "Review warnings, resolve failures and rerun the checks before your usual deployment tests."]
 ];
@@ -82,6 +82,7 @@ export default function Home() {
       <ol className="grid gap-7 md:grid-cols-3">
         {steps.map(([name, description], i) => <li key={name}>
           <span className="accent font-mono text-sm">0{i+1}</span><h3>{name}</h3><p>{description}</p>
+          {i === 0 && <a className="accent mt-3 inline-flex items-center gap-2 text-sm font-semibold hover:underline" href="/dashboard">Open the dashboard <ArrowRight size={15}/></a>}
         </li>)}
       </ol>
       <div className="card terminal" id="cli">
@@ -99,8 +100,8 @@ export default function Home() {
       <div className="grid gap-8 md:grid-cols-2">
         <div><h3><ScanLine size={20}/>Static analysis</h3>
           <p>Preflight never runs migrations, opens ports or starts your app. Dynamic keys, generated configs and SQL dialects can escape detection. Test in staging before shipping.</p></div>
-        <div><h3><LockKeyhole size={20}/>Local execution</h3>
-          <p>The dashboard checks only the text you provide. Files stay in your browser and nothing is uploaded. Remove credentials first and use the CLI for directory scans.</p></div>
+        <div><h3><LockKeyhole size={20}/>Where checks run</h3>
+          <p>Pasted text and local files stay in your browser. For GitHub scans, the server reads up to 40 public files in memory. Use the CLI for a full local scan.</p></div>
       </div>
     </section>
     <section id="faq" className="section">

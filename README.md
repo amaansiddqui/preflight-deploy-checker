@@ -1,6 +1,6 @@
 # preflight-deploy-checker
 
-Run deployment checks from a terminal, CI or a browser. The four scanners share the same report format and never execute the target project's code.
+Run deployment checks from a terminal, CI or a browser. The dashboard supports pasted configs and public GitHub repositories. The four scanners share the same report format and never execute the target project's code.
 
 ## Setup
 
@@ -59,8 +59,28 @@ The CLI skips symlinks, live environment files, test/spec sources, declaration f
 
 Run `npm run dev` and open the [landing page](http://localhost:3000) or [interactive dashboard](http://localhost:3000/dashboard). Use `npm start` after a production build.
 
-Start with **Load Passing Preset**, **Load Broken Preset** or **Clear**. In **Input Mode**, paste sanitized text or select a local file up to 1 MiB for each tab. Set the application port and indicate lockfile presence under package.json. Never supply real credentials. The environment tab accepts only .env.example files and strips assignment values. Files are read locally without network uploads or persistent storage. Reports use standard file labels for each tab.
+Choose **Paste Configs** for local checks. Start with **Load Passing Preset**, **Load Broken Preset** or **Clear**. In **Input Mode**, paste sanitized text or select a local file up to 1 MiB for each tab. Set the application port and indicate lockfile presence under package.json. Never supply real credentials. The environment tab accepts only .env.example files and strips assignment values. Files are read locally without network uploads or persistent storage. Reports use standard file labels for each tab.
 
 Switch to **Results View** to focus on the findings. Each category contributes 25 points for a pass, 12.5 for a warning or 0 for a failure, using its highest severity. The displayed total is rounded. Any failure blocks readiness regardless of score.
 
 Select a severity to filter the report. Expand any finding for a suggestion and rule ID. **Export JSON Report** downloads the full report. **Copy Markdown Summary** copies the full result for a pull request and requires clipboard access on localhost or HTTPS.
+
+### Scan GitHub Repo
+
+Enter a public GitHub repository URL in the dashboard, optionally specify the branch and expected port, then select **Scan Repo**. Leaving the branch blank selects the repository's default branch. The port defaults to 3000.
+
+The dashboard sends only those options to `POST /api/scan-repo`. Example request body
+
+```json
+{
+  "repoUrl": "https://github.com/amaansiddqui/preflight-deploy-checker",
+  "branch": "main",
+  "port": 3000
+}
+```
+
+The server reads the public GitHub tree anonymously and checks selected files in memory. It does not send pasted inputs, forward credentials, follow redirects or download lockfile contents. Only `.env.example`, `.env.sample` and `.env.template` are eligible environment files. Assignment values are stripped before scanning.
+
+The report adds `repo`, `branch`, `filesScanned` and `skippedFiles`. Limits are 40 files total, up to 15 JavaScript or TypeScript sources, 100 KiB per file and a 20-second network timeout. The scan uses the root package and lockfiles, merges template declarations, checks proxy configs and inspects SQL under migrations, db and sql directories. Files excluded by the allowlist and lockfile metadata are outside both counts.
+
+The badge marks a partial scan when eligible files were skipped due to limits or binary content. Missing or unused keys may reflect incomplete coverage. Use the CLI on a local checkout for broader coverage or when GitHub rate limits anonymous requests.

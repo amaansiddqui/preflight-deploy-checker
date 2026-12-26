@@ -111,7 +111,33 @@ footer { padding: 30px 0; font-size: 18px; font-weight: 650; }
 .privacy svg { color: var(--pass); flex: none; }
 .modes { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 4px; gap: 2px; }
 .modes button { padding: 9px 13px; border-radius: 6px; font-size: 13px; font-weight: 550; color: var(--muted); }
-.modes [aria-selected=true] { color: var(--accent); background: #8b5cf623; }
+.modes [aria-selected=true], .modes [aria-pressed=true] { color: var(--accent); background: #8b5cf623; }
+.sources { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.sources button:hover { color: var(--ink); }
+.card.repoPanel { padding: clamp(16px, 2.3vw, 28px); border-color: #8b5cf65e; box-shadow: 0 8px 36px #7c3aed0d; }
+.repoFields { display: grid; align-items: end; grid-template-columns: minmax(240px, 2fr) minmax(145px, 1fr) 125px 150px; gap: 16px; }
+.repoFields label { min-width: 0; color: var(--ink); font-weight: 550; font-size: 13px; }
+.repoFields label span, .repoBadge, .repoBadge span, .repoError { display: flex; align-items: center; gap: 7px; }
+.repoFields label svg { color: var(--accent); }
+.repoFields small { color: var(--muted); font-weight: 400; }
+.repoFields input { width: 100%; margin-top: 9px; border: 1px solid var(--line); background: var(--editor); border-radius: 8px; padding-inline: 12px; font: 13px var(--geist-mono), monospace; }
+.repoFields input, .repoFields button { height: 44px; }
+.repoFields input::placeholder { color: var(--muted); }
+.repoPanel .muted { line-height: 1.6; }
+.repoBadge, .repoError { flex-wrap: wrap; border-radius: 8px; font-size: 13px; padding: 11px 14px; margin-top: 16px; }
+.repoBadge { background: #8b5cf614; gap: 9px 20px; font-family: var(--geist-mono), monospace; font-size: 12px; }
+.repoBadge span { min-width: 0; overflow-wrap: anywhere; }
+.repoBadge svg { color: var(--accent); flex: none; }
+.repoError { background: #f43f5e10; border: 1px solid #f43f5e45; flex-wrap: nowrap; }
+.repoError svg { flex: none; }
+@media (max-width: 850px) {
+  .repoFields { grid-template-columns: 1fr 1fr; }
+  .repoFields label:first-child, .repoFields button { grid-column: 1 / -1; }
+}
+@media (max-width: 490px) {
+  .sources button { font-size: 12px; padding: 9px; gap: 5px; }
+  .repoFields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
 .metric strong { font-family: var(--geist-mono), monospace; letter-spacing: -.06em; }
 .metricIcon { display: grid; place-items: center; }
 .results .findings { max-height: none; }
