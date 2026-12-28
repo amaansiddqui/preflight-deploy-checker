@@ -3,7 +3,7 @@ import type { CheckResult } from "./types";
 
 const placeholder = /^(?:echo\b|true$|exit\s+[01]$|(?:todo|placeholder|noop)$|:$)/i;
 
-export function packageCheck(text: string, hasLockfile = true): CheckResult[] {
+export function packageCheck(text: string, hasLockfile: boolean): CheckResult[] {
   const file = "package.json";
   const results: CheckResult[] = [];
   function issue(id: string, message: string, suggestion: string, severity: "warn" | "fail" = "fail") {

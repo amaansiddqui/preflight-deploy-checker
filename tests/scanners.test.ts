@@ -116,15 +116,15 @@ describe("SQL migrations", () => {
 describe("package metadata", () => {
   const pkg = JSON.parse(fixture("package.json"));
   test("checks all required fields and handles malformed input", () => {
-    expect(packageCheck("{}").map(r => r.id)).toEqual(["package-name","package-version","package-build",
+    expect(packageCheck("{}", true).map(r => r.id)).toEqual(["package-name","package-version","package-build",
       "package-start","package-test","package-node","package-dependencies"]);
-    for (const input of ["{", "[]", "null"]) expect(packageCheck(input)[0].id).toBe("package-json");
+    for (const input of ["{", "[]", "null"]) expect(packageCheck(input, false)[0].id).toBe("package-json");
   });
   test.each(["<20", "18.x", "not-a-range", "   ", ">=22 <19"])("rejects incompatible range %s", node => {
-    expect(packageCheck(JSON.stringify({ ...pkg, engines: { node } }))[0].severity).toBe("fail");
+    expect(packageCheck(JSON.stringify({ ...pkg, engines: { node } }), true)[0].severity).toBe("fail");
   });
   test.each(["^20.19.0 || >=22", ">=20", "22.x"])("allows compatible range %s", node => {
-    expect(packageCheck(JSON.stringify({ ...pkg, engines: { node } }))[0].severity).toBe("pass");
+    expect(packageCheck(JSON.stringify({ ...pkg, engines: { node } }), true)[0].severity).toBe("pass");
   });
   test("warns on empty scripts, placeholders, missing dependencies and lockfile", () => {
     const text = JSON.stringify({ ...pkg, dependencies: {}, scripts: { build: "  ", start: "TODO", test: 'echo "Error: no test specified" && exit 1' } });

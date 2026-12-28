@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { POST } from "../src/app/api/scan-repo/route";
 import { classifyPath, maxBytes, parseRepoUrl, parseScanRequest, selectFiles } from "../src/core/githubScan";
@@ -98,6 +99,57 @@ describe("repository file selection", () => {
 });
 
 describe("GitHub route", () => {
+  test("POST scans fixture files through GitHub HTTP and changes with each repository revision", async () => {
+    const files = new Map([
+      ["package.json", "package.json"], [".env.example", ".env.example"], ["src/server.js", "server.js"],
+      ["deploy/nginx.conf", "nginx.conf"], ["prisma/migrations/v1/migration.sql", "001.sql"]
+    ].map(([path, fixture]) => [path, readFileSync("tests/fixtures/" + fixture, "utf8")]));
+    const paths = [...files.keys(), "pnpm-lock.yaml", ".env", ".env.production", "app/.env.local"];
+    const fetcher = vi.fn<typeof fetch>(async url => {
+      if (url === api) return Response.json({ private: false, default_branch: "release" });
+      if (url === api + "/git/trees/release?recursive=1") return Response.json({ tree: paths.map(p => blob(p)) });
+      for (const [path, text] of files) if (url === raw + "release/" + path) return new Response(text);
+      throw new Error("Unexpected request");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    expect(await (await post({ repoUrl })).json()).toMatchObject({
+      repo: "example/web-app", branch: "release", filesScanned: 5, skippedFiles: 0,
+      status: "pass", counts: { pass: 4, warn: 0, fail: 0 }
+    });
+    files.set("src/server.js", files.get("src/server.js") + "\nprocess.env.WAREHOUSE;");
+    files.set("prisma/migrations/v1/migration.sql", "-- changed\nDROP TABLE shipments;");
+    paths.splice(paths.indexOf("pnpm-lock.yaml"), 1);
+    const response = await post({ repoUrl, port: 8080 });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "fail", counts: { pass: 0, warn: 1, fail: 3 }, filesScanned: 5, skippedFiles: 0,
+      results: [
+        { file: "src/server.js", message: "Missing key: WAREHOUSE" },
+        { file: "deploy/nginx.conf", message: "Proxy port 3000 differs from PORT 8080" },
+        { file: "prisma/migrations/v1/migration.sql", line: 2, statement: "DROP TABLE" },
+        { file: "package.json", id: "package-lockfile" }
+      ]
+    });
+    expect(fetcher).toHaveBeenCalledTimes(14);
+  });
+
+  test("empty selections and network failures never produce a report", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ tree: [blob(".env.local"), blob("yarn.lock")] }))
+      .mockResolvedValueOnce(Response.json({ tree: [blob("src/main.ts")] }))
+      .mockRejectedValueOnce(new Error("internal details"));
+    vi.stubGlobal("fetch", fetcher);
+    for (const status of [422, 502]) {
+      const response = await post({ repoUrl, branch: "main" });
+      expect(response.status).toBe(status);
+      const data = await response.json();
+      expect(data.error).toMatch(status === 422 ? /No supported/ : /could not read/i);
+      expect(data.error).not.toContain("internal details");
+      expect(data.results).toBeUndefined();
+    }
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   test("scans the default branch in memory, exports metadata and omits raw inputs", async () => {
     const passing = sample("passing");
     const content: Record<string, string> = {

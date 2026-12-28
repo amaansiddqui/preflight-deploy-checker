@@ -52,10 +52,11 @@ export function sanitizeExample(value: string) {
 }
 
 export function dashboardReport(input: Inputs) {
+  const files = (file: string, text: string) => text.trim() ? [{ file, text }] : [];
   return preflight({
-    code: [{ file: "app.tsx", text: input.code }], example: input.example,
-    configs: [{ file: "nginx.conf", text: input.proxy }],
-    migrations: [{ file: "migration.sql", text: input.sql }],
+    code: files("app.tsx", input.code), example: input.example,
+    configs: files("nginx.conf", input.proxy),
+    migrations: files("migration.sql", input.sql),
     manifest: input.manifest, hasLockfile: input.lockfile, port: Number(input.port)
-  });
+  }, { providedOnly: true });
 }

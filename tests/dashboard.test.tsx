@@ -17,6 +17,10 @@ const tab = (name: string) => screen.getByRole("tab", { name });
 
 test("sample presets, filtering, expandable suggestions, theme and reset", () => {
   render(<Dashboard/>);
+  expect(screen.getByText("No inputs")).toBeTruthy();
+  expect(screen.getByRole("textbox").textContent).toBe("");
+  expect(button("All 0")).toBeTruthy();
+  fireEvent.click(button("Load Broken Preset"));
   expect(screen.getByText("Blocked")).toBeTruthy();
   fireEvent.click(button(/^Warn /));
   expect(screen.queryByText(/Missing key/)).toBeNull();
@@ -38,7 +42,7 @@ test("sample presets, filtering, expandable suggestions, theme and reset", () =>
   expect(button("Export JSON Report").hasAttribute("disabled")).toBe(true);
   fireEvent.click(button("Load Broken Preset"));
   expect(screen.getByText("Blocked")).toBeTruthy();
-  expect(screen.getByText(/No code ever leaves your browser/)).toBeTruthy();
+  expect(screen.getByText(/Scans run locally · Optional AI requests use OpenRouter/)).toBeTruthy();
 });
 
 test("edits and keyboard tab changes immediately update the report", () => {
@@ -69,6 +73,7 @@ test("copies the full report and downloads JSON even when filtered", async () =>
   vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   render(<Dashboard/>);
+  fireEvent.click(button("Load Broken Preset"));
   fireEvent.click(button(/^Pass /));
   fireEvent.click(button("Copy Markdown Summary"));
   expect(await screen.findByText("Markdown copied")).toBeTruthy();
@@ -209,5 +214,75 @@ test("switching back to paste mode cancels an in-flight remote request", () => {
   fireEvent.click(button("Scan Repo"));
   fireEvent.click(button("Paste Configs"));
   expect(vi.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
-  expect(screen.getByText("Blocked")).toBeTruthy();
+  expect(screen.getByText("No inputs")).toBeTruthy();
+});
+
+test.each([
+  [".env.example", ".env.template", "STANDALONE=", "Unused key: STANDALONE", "Warn 1"],
+  ["App Code", "server.ts", "process.env.ON_DEMAND;", "Missing key: ON_DEMAND", "Fail 1"],
+  ["Proxy", "apache.conf", "ProxyPass / http://localhost:9011/", "Proxy port 9011 differs from PORT 3000", "Fail 1"],
+  ["SQL Migration", "012.sql", "DELETE FROM orders;", "DELETE without WHERE", "Fail 1"],
+  ["package.json", "package.json", "{", "Missing or malformed package.json", "Fail 1"]
+])("edits and real File uploads independently scan %s", async (label, filename, text, message, count) => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  render(<Dashboard/>);
+  fireEvent.click(tab(label));
+  const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(editor, { target: { value: text } });
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(screen.getByText("1/4 categories checked")).toBeTruthy();
+  expect(button(count)).toBeTruthy();
+  expect(button("Export JSON Report").hasAttribute("disabled")).toBe(false);
+  fireEvent.change(editor, { target: { value: "   " } });
+  expect(screen.getByText("No inputs")).toBeTruthy();
+  expect(screen.queryByText(message)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Choose local file"), { target: { files: [new File([text], filename)] } });
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(editor.value).toBe(text);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("pasted names combine with code and SQL, with no credit or findings for absent tabs", () => {
+  render(<Dashboard/>);
+  const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.paste(editor, { clipboardData: { getData: () => 'export SHIPMENT="first\nIGNORE=\nlast"' } });
+  expect(editor.value).toBe("SHIPMENT=\n\n");
+  expect(button("All 1")).toBeTruthy();
+  expect(screen.getByText("50")).toBeTruthy();
+  fireEvent.click(tab("App Code"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "process.env.SHIPMENT" } });
+  expect(screen.getByText("All referenced keys declared")).toBeTruthy();
+  expect(screen.getByText("100")).toBeTruthy();
+  expect(button("Pass 1")).toBeTruthy();
+  fireEvent.click(tab("SQL Migration"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "TRUNCATE orders; DROP TABLE legacy;" } });
+  expect(screen.getByText("2/4 categories checked")).toBeTruthy();
+  expect(screen.getByText("50")).toBeTruthy();
+  expect(button("All 3")).toBeTruthy();
+  expect(button("Fail 2")).toBeTruthy();
+  expect(button("Warn 0")).toBeTruthy();
+  expect(readiness(dashboardReport(sample("clear")))).toBeNull();
+});
+
+test("a failed rescan never exposes manual findings or a stale repository report", async () => {
+  const data = { ...dashboardReport(sample("passing")), repo: "org/app", branch: "main", filesScanned: 5, skippedFiles: 0 };
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json(data))
+    .mockResolvedValueOnce(Response.json({ error: "GitHub rate limit reached." }, { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ ...data, counts: { ...data.counts, fail: 1 } }))
+    .mockResolvedValueOnce(new Response("unavailable", { status: 502 })));
+  render(<Dashboard/>);
+  fireEvent.click(button("Load Broken Preset"));
+  fireEvent.click(button("Scan GitHub Repo"));
+  fireEvent.change(screen.getByLabelText(/GitHub Repo URL/), { target: { value: "https://github.com/org/app" } });
+  fireEvent.click(button("Scan Repo"));
+  expect(await screen.findByText("Ready")).toBeTruthy();
+  for (const message of [/rate limit/, /incomplete report/, /HTTP 502/]) {
+    fireEvent.click(button("Scan Repo"));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText("Overall Score")).toBeNull();
+    expect(screen.queryByText("Findings")).toBeNull();
+    expect(button("Export JSON Report").hasAttribute("disabled")).toBe(true);
+  }
 });

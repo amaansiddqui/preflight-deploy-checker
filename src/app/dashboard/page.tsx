@@ -4,14 +4,18 @@ import { useMemo, useRef, useState } from "react";
 import {
   Check, ChevronDown, CircleCheck, CircleX, Clipboard,
   CodeXml, Download, Eraser, FileCode2, FileJson, FlaskConical, LockKeyhole,
-  Moon, ArrowLeft, Upload, Sun, TriangleAlert, Gauge, ListChecks, Github
+  ArrowLeft, Upload, TriangleAlert, Gauge, ListChecks, Github, History
 } from "lucide-react";
 import { jsonReport, locationOf, markdownReport, type CheckResult, type Severity } from "../../core/types";
 import { dashboardReport, sample, sanitizeExample, tabs, type Filter, type Tab } from "../dashboard";
 import { readiness } from "../score";
 import { accept, readLocal } from "./files";
 import { RepoForm } from "./repo-form";
+import { SaveHistory } from "./save-history";
+import { AiAssistant } from "./ai-assistant";
+import { Navbar } from "../navbar";
 import type { RepoReport } from "../../core/githubScan";
+import TiltCard from "../../components/TiltCard";
 
 const states = {
   pass: { name: "Pass", label: "Ready", icon: CircleCheck },
@@ -48,10 +52,9 @@ function Finding({ item }: { item: CheckResult }) {
 }
 
 export default function Dashboard() {
-  const [input, setInput] = useState(() => sample("broken"));
+  const [input, setInput] = useState(() => sample("clear"));
   const [tab, setTab] = useState<Tab>("example");
   const [filter, setFilter] = useState<Filter>("all");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [notice, setNotice] = useState("");
   const [view, setView] = useState<"input" | "results">("input");
   const [error, setError] = useState("");
@@ -61,10 +64,11 @@ export default function Dashboard() {
   const [github, setGithub] = useState(false);
   const [remote, setRemote] = useState<RepoReport | null>(null);
   const manual = useMemo(() => dashboardReport(input), [input]);
-  const report = github && remote ? remote : manual;
-  const empty = github ? !remote : keys.every(key => !input[key].trim());
+  const report = github ? remote : manual;
+  const empty = !report?.results.length;
+  const coverage = new Set(report?.results.map(item => item.category)).size;
   const showEditor = !github && view === "input";
-  const visible = empty ? [] : order.flatMap(s => report.results.filter(r => r.severity === s && (filter === "all" || s === filter)));
+  const visible = report ? order.flatMap(s => report.results.filter(r => r.severity === s && (filter === "all" || s === filter))) : [];
   const lines = input[tab].split("\n").length;
 
   function switchMode(next: boolean) {
@@ -87,6 +91,7 @@ export default function Dashboard() {
   }
 
   function download() {
+    if (!report || empty) return;
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([jsonReport(report)], { type: "application/json" }));
     link.download = "preflight-report.json";
@@ -95,6 +100,7 @@ export default function Dashboard() {
   }
 
   async function copy() {
+    if (!report || empty) return;
     try {
       const source = remote ? `\n\nRepo \`${remote.repo}\` · branch \`${remote.branch}\` · ${remote.filesScanned} files inspected · ${remote.skippedFiles} skipped` : "";
       await navigator.clipboard.writeText(markdownReport(report) + source);
@@ -111,31 +117,36 @@ export default function Dashboard() {
     setTab(next);
   }
 
+  function edit(text: string) {
+    revision.current++;
+    setError("");
+    setInput(current => ({ ...current, [tab]: text }));
+  }
+
   async function importFile(file: File) {
     const request = ++revision.current;
     setError("");
     try {
       const text = await readLocal(tab, file);
-      if (request === revision.current) setInput(current => ({ ...current, [tab]: text }));
+      if (request === revision.current) edit(text);
     } catch {
       if (request === revision.current) setError("Choose a sanitized " + tabs[tab] + " file up to 1 MiB. Live .env files are blocked.");
     }
   }
 
-  return <div className="workspace" data-theme={theme}>
-    <main className="frame py-7 md:py-10">
+  return <><Navbar/>
+    <main className="workspace frame py-7 md:py-10">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <a href="/" className="back"><ArrowLeft size={16}/>Back to Home</a>
+        <nav aria-label="Dashboard navigation" className="flex items-center gap-5">
+          <a href="/" className="back"><ArrowLeft size={16}/>Back to Home</a>
+          <a href="/history" className="back"><History size={16}/>History</a>
+        </nav>
         <span className="privacy">{github ? <><Github size={15}/>Public GitHub · Server scan</> :
-          <><LockKeyhole size={15}/>Private &amp; Local - No code ever leaves your browser</>}</span>
+          <><LockKeyhole size={15}/>Scans run locally · Optional AI requests use OpenRouter</>}</span>
       </div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold tracking-tight">Deployment readiness</h1>
         <div className="flex flex-wrap gap-2">
-          <button className="action" aria-label={"Switch to " + (theme === "dark" ? "light" : "dark") + " mode"}
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}
-          </button>
           <button disabled={empty} className="action" onClick={copy}><Clipboard size={16}/>Copy Markdown Summary</button>
           <button disabled={empty} className="action primary" onClick={download}><Download size={16}/>Export JSON Report</button>
         </div>
@@ -148,24 +159,25 @@ export default function Dashboard() {
         setRemote(value);
         setFilter("all");
       }}/>}
-      {(!github || remote) && <>
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-5" aria-live="polite">
-        <div className="card metric">
+      {report && <>
+      <div className="metrics mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-5" aria-live="polite">
+        <TiltCard className="card metric" maxTilt={4}>
           <div><p className="muted text-sm">Overall Score</p>
             <strong className="mt-1 block text-3xl">{empty ? "—" : readiness(report)}<small className="muted text-sm"> / 100</small></strong>
             <span className="text-xs font-semibold" data-tone={empty ? undefined : report.status}>
-              {empty ? "No inputs" : states[report.status].label}
+              {empty ? "No inputs" : coverage < 4 && report.status === "pass" ? "Inputs passed" : states[report.status].label}
             </span>
+            {!empty && <small className="muted block text-xs">{coverage}/4 categories checked</small>}
           </div>
           <span className="metricIcon accent"><Gauge size={22}/></span>
-        </div>
+        </TiltCard>
         {(["pass", "warn", "fail"] as const).map(s => {
           const Icon = states[s].icon;
-          return <div key={s} className="card metric" data-tone={s}>
+          return <TiltCard key={s} className="card metric" data-tone={s} maxTilt={4}>
             <div><p className="muted text-sm">{states[s].name}</p>
               <strong className="mt-1 block text-3xl">{empty ? 0 : report.counts[s]}</strong></div>
             <span className="metricIcon"><Icon size={22}/></span>
-          </div>;
+          </TiltCard>;
         })}
       </div>
       {!github && <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -226,11 +238,19 @@ export default function Dashboard() {
               <textarea aria-label={tabs[tab]} value={input[tab]} placeholder={hints[tab]} spellCheck={false}
                 autoComplete="off" autoCapitalize="off" wrap="off"
                 onScroll={e => { if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop; }}
-                onChange={e => {
-                  revision.current++;
-                  setError("");
-                  setInput({ ...input, [tab]: tab === "example" ? sanitizeExample(e.target.value) : e.target.value });
-                }}/>
+                onPaste={e => {
+                  if (tab !== "example") return;
+                  e.preventDefault();
+                  const editor = e.currentTarget;
+                  const before = editor.value.slice(0, editor.selectionStart);
+                  const after = editor.value.slice(editor.selectionEnd);
+                  const clean = sanitizeExample(before + e.clipboardData.getData("text/plain") + after);
+                  editor.value = clean;
+                  const caret = Math.max(0, clean.length - after.length);
+                  editor.setSelectionRange(caret, caret);
+                  edit(clean);
+                }}
+                onChange={e => edit(tab === "example" ? sanitizeExample(e.target.value) : e.target.value)}/>
             </div>
             <div className="muted flex flex-wrap items-center gap-2 px-5 py-4 text-xs">
               {tab === "example" ? <LockKeyhole size={14}/> : <CodeXml size={14}/>}{hints[tab]}
@@ -239,11 +259,13 @@ export default function Dashboard() {
               </label>}
             </div>
           </div>
+          <AiAssistant tab={tab} content={input[tab]} findings={manual.results}/>
         </section>}
         <section className="card min-w-0">
           <div className="panelHead flex flex-wrap items-center justify-between gap-3">
-            <h2><FileJson size={19}/>Findings</h2><span className="live"><i/>{github ? "Complete" : "Live"}</span>
+            <h2><FileJson size={19}/>Findings</h2><span className="live" data-active={!github}><i/>{github ? "Complete" : "Live"}</span>
           </div>
+          {!showEditor && <SaveHistory report={report}/>}
           <div className="pills flex flex-wrap gap-2 px-5 pb-4" aria-label="Filter findings">
             {(["all", ...order] as const).map(s => <button key={s} aria-pressed={filter === s} onClick={() => setFilter(s)}>
               {s === "all" ? "All" : states[s].name} <span>{empty ? 0 : s === "all" ? report.results.length : report.counts[s]}</span>
@@ -255,9 +277,9 @@ export default function Dashboard() {
           </div>
         </section>
       </div>
-      <div className="muted mt-4 text-xs">Each category earns 25 for pass, 12.5 for warn or 0 for fail. The worst finding in each category sets its score.</div>
+      <div className="muted mt-4 text-xs">{!github && "Only supplied inputs are scored. "}Checked categories count equally. The worst finding in each earns full credit for pass, half for warn or zero for fail.</div>
       </>}
       <div role="status">{notice && <p className="toast">{notice}</p>}</div>
     </main>
-  </div>;
+  </>;
 }

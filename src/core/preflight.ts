@@ -19,14 +19,17 @@ export interface Ignore {
   ignoreEnvKeys?: string[];
 }
 
-export function preflight(input: ScanInput, options: Ignore = {}) {
+// Project scans check for absent files. In the editor, an empty tab is out of scope.
+export function preflight(input: ScanInput, options: Ignore & { providedOnly?: boolean } = {}) {
+  const full = !options.providedOnly;
   const results = [
-    ...envGuard(input.code, input.example, options.ignoreEnvKeys),
-    ...proxyPortCheck(input.configs, input.port),
+    ...(full || input.code.length || input.example.trim()
+      ? envGuard(input.code, input.example, options.ignoreEnvKeys) : []),
+    ...(full || input.configs.length ? proxyPortCheck(input.configs, input.port) : []),
     ...(input.migrations.length
       ? input.migrations.flatMap(m => migrationLint(m.text, m.file))
-      : migrationLint("")),
-    ...packageCheck(input.manifest, input.hasLockfile)
+      : full ? migrationLint("") : []),
+    ...(full || input.manifest.trim() ? packageCheck(input.manifest, input.hasLockfile) : [])
   ];
   return report(results.filter(r => !options.ignoreRules?.includes(r.id)));
 }

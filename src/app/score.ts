@@ -1,12 +1,13 @@
-import type { Category, PreflightReport } from "../core/types";
+import type { Category, CheckResult } from "../core/types";
 
-const categories: Category[] = ["env", "proxy", "migration", "build"];
-const points = { pass: 25, warn: 12.5, fail: 0 };
+const points = { pass: 100, warn: 50, fail: 0 };
 
-// Weight each category equally, regardless of how many files or proxy targets it has.
-export function readiness(report: PreflightReport) {
-  return Math.round(categories.reduce((total, category) => {
-    const findings = report.results.filter(item => item.category === category);
-    return total + (findings.length ? findings.reduce((n, item) => Math.min(n, points[item.severity]), 25) : 0);
-  }, 0));
+// Only evaluated categories count, each weighted equally regardless of file count.
+export function readiness(report: { results: Pick<CheckResult, "category" | "severity">[] }) {
+  const scores = new Map<Category, number>();
+  for (const { category, severity } of report.results) {
+    scores.set(category, Math.min(scores.get(category) ?? 100, points[severity]));
+  }
+  if (!scores.size) return null;
+  return Math.round([...scores.values()].reduce((sum, score) => sum + score, 0) / scores.size);
 }

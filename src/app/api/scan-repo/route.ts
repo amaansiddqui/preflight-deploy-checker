@@ -92,6 +92,9 @@ async function scan({ repo, branch, port }: NonNullable<ReturnType<typeof parseS
     }
   }
 
+  if (!filesScanned) {
+    throw new ScanError(422, "No supported text files could be scanned on this branch. Check the branch or scan a local checkout with the CLI.");
+  }
   const report = preflight(input);
   // Translate combined template offsets back to the original paths and lines.
   for (const result of report.results) {

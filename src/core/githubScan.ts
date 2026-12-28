@@ -1,4 +1,4 @@
-import type { PreflightReport } from "./types";
+import { report, type PreflightReport } from "./types";
 
 export interface RepoReport extends PreflightReport {
   repo: string;
@@ -36,6 +36,25 @@ export function parseScanRequest(body: unknown) {
   if (!repo || (branch !== undefined && !validBranch(branch)) ||
       typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) return null;
   return { repo, branch, port };
+}
+
+// Don't display or export a stale, incomplete or internally inconsistent response.
+export function isRepoReport(value: unknown, request: NonNullable<ReturnType<typeof parseScanRequest>>): value is RepoReport {
+  if (!value || typeof value !== "object") return false;
+  const data = value as RepoReport;
+  if (data.repo !== request.repo || !validBranch(data.branch) || (request.branch && request.branch !== data.branch) ||
+      !Number.isSafeInteger(data.filesScanned) || data.filesScanned < 1 || data.filesScanned > maxFiles ||
+      !Number.isSafeInteger(data.skippedFiles) || data.skippedFiles < 0 ||
+      !Array.isArray(data.results) || !data.results.length || !data.counts) return false;
+  for (const row of data.results) {
+    if (!row || !["pass", "warn", "fail"].includes(row.severity) ||
+        !["env", "proxy", "migration", "build"].includes(row.category) ||
+        ![row.id, row.message, row.file, row.suggestion].every(field => typeof field === "string") ||
+        (row.line !== undefined && (!Number.isSafeInteger(row.line) || row.line < 1))) return false;
+  }
+  const derived = report(data.results);
+  return data.status === derived.status && (["pass", "warn", "fail"] as const)
+    .every(key => data.counts[key] === derived.counts[key]);
 }
 
 const excluded = new Set(["node_modules", ".git", ".next", "dist", "build", "tests", "__tests__", "coverage"]);
