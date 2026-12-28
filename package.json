@@ -10,7 +10,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "test": "vitest run",
-    "check": "tsx src/cli/index.ts"
+    "check": "tsx src/cli/index.ts",
+    "check:db": "tsx scripts/check-database.ts"
   },
   "dependencies": {
     "@babel/parser": "^7.28.0",

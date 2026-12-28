@@ -117,5 +117,7 @@ test("registration normalizes email and persists bcrypt hashes only, rejecting d
   expect(JSON.stringify(account).includes(password)).toBe(false);
   expect(await compare(password, account!.passwordHash)).toBe(true);
   expect(await compare(randomUUID(), account!.passwordHash)).toBe(false);
-  expect((await register(request("POST", { ...input, email: "test@example.org" }))).status).toBe(409);
+  const duplicate = await register(request("POST", { ...input, email: "test@example.org" }));
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toMatchObject({ reason: "email_already_registered" });
 }, 20000);

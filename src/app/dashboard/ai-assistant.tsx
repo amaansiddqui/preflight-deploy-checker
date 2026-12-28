@@ -106,7 +106,7 @@ function AssistantBody({ tab, content, findings }: Props) {
     {error && <div role="alert" className="repoError" data-tone="fail"><TriangleAlert size={16}/>{error}</div>}
     {answer && <div className="aiReply">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <strong className="accent">AI Junior Assistant</strong>
+        <strong className="accent">AI Suggestion</strong>
         <button className="action small" onClick={copy}>{copied ? <Check size={14}/> : <Copy size={14}/>}
           {copied ? "Copied" : "Copy Suggestion"}</button>
       </div>
@@ -123,8 +123,8 @@ export function AiAssistant(props: Props) {
   const [open, setOpen] = useState(false);
   return <section aria-label="AI Junior Assistant" className="aiDock">
     <button type="button" className="aiToggle" aria-label="Ask AI Assistant" aria-expanded={open} aria-controls="ai-body" onClick={() => setOpen(!open)}>
-      <Sparkles size={18}/>Ask AI Assistant
-      <span className="ml-auto muted font-mono text-xs">OpenRouter</span><ChevronDown size={16}/>
+      <Sparkles size={18}/>Ask AI
+      <span className="ml-auto muted font-mono text-xs"></span><ChevronDown size={16}/>
     </button>
     {open && <AssistantBody key={props.tab} {...props}/>}
   </section>;

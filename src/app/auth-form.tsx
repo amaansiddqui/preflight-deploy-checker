@@ -35,7 +35,13 @@ export function AuthForm({ register = false }: { register?: boolean }) {
         const response = await fetch("/api/register", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
         });
-        if (!response.ok) return setError((await response.json()).error || "Registration failed.");
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          if (result?.reason === "email_already_registered") return setError("This email is already registered. Please sign in.");
+          if (result?.reason === "missing_auth_secret") return setError("Authentication is not configured. Contact the site administrator.");
+          if (result?.reason === "db_connection_failed") return setError("Account storage is unavailable. Check the database connection and permissions.");
+          return setError(result?.error || "Registration failed.");
+        }
       }
       const result = await signIn("credentials", { email, password: data.password, redirect: false, redirectTo });
       if (!result?.ok || result.error) return setError(register ? "Account created. Please sign in." :

@@ -8,15 +8,17 @@ import { storage } from "./lib/storage";
 
 // A single-process demo can start without configuration. Restarting expires its sessions.
 const runtime = globalThis as typeof globalThis & { preflightSessionKey?: string };
-const clientId = process.env.GOOGLE_CLIENT_ID;
-const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+const authSecret = process.env.AUTH_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim();
+const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
 export const { handlers, auth } = NextAuth({
-  secret: process.env.AUTH_SECRET || (runtime.preflightSessionKey ??= randomBytes(32).toString("base64url")),
+  secret: authSecret || (runtime.preflightSessionKey ??= randomBytes(32).toString("base64url")),
   trustHost: true,
+  useSecureCookies: process.env.NODE_ENV === "production" && process.env.AUTH_URL?.startsWith("https://") === true,
   session: { strategy: "jwt", maxAge: 60 * 60 * 24 * 7 },
   pages: { signIn: "/login", error: "/login" },
-  logger: { error: () => console.error("Authentication request failed.") },
+  logger: { error: () => {}, warn: () => {}, debug: () => {} },
   providers: [
     Credentials({
       credentials: { email: { type: "email" }, password: { type: "password" } },

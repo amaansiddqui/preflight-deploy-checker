@@ -1,7 +1,7 @@
 import { auth } from "../../../auth";
 import { sessionOwner } from "../../../lib/account";
 import { readJson } from "../../../lib/request";
-import { storage } from "../../../lib/storage";
+import { StorageError, storage } from "../../../lib/storage";
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -22,8 +22,9 @@ async function history(request: Request) {
     const body = await readJson(request, 256 * 1024).catch(() => null);
     const record = await storage.save(owner, body);
     return record ? json(record, 201) : json({ error: "Invalid or oversized scan summary." }, 400);
-  } catch {
-    return json({ error: "History is unavailable. Please retry." }, 503);
+  } catch (error) {
+    const reason = error instanceof StorageError ? error.code : "storage_unavailable";
+    return json({ error: "History is unavailable. Please retry.", reason }, 503);
   }
 }
 
