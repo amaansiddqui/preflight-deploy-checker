@@ -141,8 +141,12 @@ export default function Dashboard() {
           <a href="/" className="back"><ArrowLeft size={16}/>Back to Home</a>
           <a href="/history" className="back"><History size={16}/>History</a>
         </nav>
-        <span className="privacy">{github ? <><Github size={15}/>Public GitHub · Server scan</> :
-          <><LockKeyhole size={15}/>Scans run locally · Optional AI requests use OpenRouter</>}</span>
+        {github ? <span className="privacy"><Github size={15}/>Public GitHub · Server scan</span> :
+          <details className="text-right">
+            <summary className="privacy ml-auto size-8 cursor-pointer justify-center rounded-md hover:bg-violet-500/10"
+              aria-label="Scan privacy" title="Scan privacy"><LockKeyhole size={15}/></summary>
+            <p className="muted text-xs">Scans run locally · Optional AI requests use OpenRouter</p>
+          </details>}
       </div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold tracking-tight">Deployment readiness</h1>
@@ -277,7 +281,8 @@ export default function Dashboard() {
           </div>
         </section>
       </div>
-      <div className="muted mt-4 text-xs">{!github && "Only supplied inputs are scored. "}Checked categories count equally. The worst finding in each earns full credit for pass, half for warn or zero for fail.</div>
+      <div className="muted mt-4 text-xs">{!github && "Only supplied inputs are scored. "}Checked categories count equally.<br/>
+        The worst finding in each earns full credit for pass, half for warn or zero for fail.</div>
       </>}
       <div role="status">{notice && <p className="toast">{notice}</p>}</div>
     </main>

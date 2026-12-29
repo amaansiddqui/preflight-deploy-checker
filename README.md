@@ -1,35 +1,64 @@
-# preflight-deploy-checker
+# Preflight Deploy Checker
 
-Run deployment checks from a terminal, CI or a browser. The dashboard supports pasted configs and public GitHub repositories. The four scanners share the same report format and never execute the target project's code.
+Catch deployment mistakes before a release. A build can pass even when the proxy points to the wrong port, an environment key is missing, or a migration updates every row. Preflight checks for these problems without running the target application's scripts or executing its SQL.
 
-## Setup
+Run the **CLI** against a checkout, try the **dashboard** with pasted files, or inspect a **public GitHub repository**. All three paths use the same TypeScript scanners. Each finding explains what to review and where to look.
 
-Use Node.js 20.19+ (22.12+ on Node 22) and npm. From this directory run
+[Quick start](#quick-start) · [Demo Account](#demo-account) · [Dashboard](#dashboard) · [CLI](#cli) · [Supabase setup](#supabase-postgresql) · [Security](#security-and-privacy) · [CI](#verification-and-ci)
+
+## Live demo and screenshots
+
+- **Live demo URL** — _Add the deployed dashboard URL here._
+- **Screenshots** — _Add a manual scan, an expanded repository finding and a saved history summary. Use the presets and remove personal data._
+
+## Quick start
+
+Use Node.js 20.19+ or a compatible newer release (22.12+ on the Node 22 line) and npm. From the repository root, run
 
 ```sh
 npm ci
-npm test
 npm run check -- --dir tests/fixtures --port 3000
-npm run build
+npm run dev
 ```
 
-## Accounts and scan history
+The bundled fixture should report `4 pass | 0 warn | 0 fail`. Open [the dashboard](http://localhost:3000/dashboard). Guest scanning works without an account, database or API key.
 
-Run `npm run dev`, visit [Register](http://localhost:3000/register) and create a local account. Guest scans remain available. In **Results View**, select **Save to History** to save the current scan. Guests can sign in in another tab and return to their inputs. Open the initial in the header and choose **History** to review, download or delete a summary.
+**Try a failure.** Select **Paste Configs → Load Broken Preset**. Open **Results View** and expand the SQL finding. The sample updates every user. In **Input Mode**, add `WHERE status IS NULL` before the final semicolon and check the report again. The SQL finding should clear while the unrelated port and environment findings remain.
 
-For history saves, the browser sends only the source type, public repository and branch when applicable, score, counts and allowlisted check IDs, categories and severities. The server revalidates the summary, recomputes the score and counts and supplies the timestamp and record ID. History excludes source text, environment names and values, paths and free-form messages. Up to 2,000 findings can be saved per report. The dashboard's direct export still provides the detailed report locally.
+## What Preflight checks
 
-The default single-process demo stores accounts with bcrypt password hashes and per-user summaries in the ignored `.data/` directory. It needs a writable, persistent filesystem. Without configuration, a random in-memory Auth.js key changes on restart, so sign in again after restarting. Configure these server-side settings through your deployment environment. `.env.example` contains names only; keep real values in an ignored root `.env` file or deployment secrets. Next.js loads `.env` from the project root automatically; restart the server after changing settings. `AUTH_SECRET` is trimmed before use, and the legacy `NEXTAUTH_SECRET` name is accepted as a fallback.
+| Check | What it catches | What still needs review |
+| --- | --- | --- |
+| Env Guard | Missing or unused declarations in `.env.example` compared with static `process.env` and `import.meta.env` references, including literal brackets | Dynamic keys and whether production has the right values. `NODE_ENV`, `PORT`, `HOME` and `PWD` are treated as runtime defaults. |
+| Proxy & Port | Nginx and Apache targets, named upstreams, port mismatches, missing forwarded headers and health checks | Runtime variables, external monitoring and the actual listening process |
+| Migration Lint | `DROP TABLE`, `DROP DATABASE`, `TRUNCATE`, `ALTER TABLE … DROP COLUMN`, and `UPDATE` or `DELETE` without a same-level `WHERE` | Dialect-specific SQL, generated queries and whether a filter is selective enough |
+| Package & Build | Missing name, version or build/start/test scripts, incompatible Node ranges, placeholder scripts, missing dependencies or lockfiles | Whether the actual build succeeds and the lockfile is current |
 
-- Set `AUTH_SECRET` to a strong random secret shared by all instances for persistent sessions. Serve the app behind a trusted host or reverse proxy that validates the incoming host and forwarding headers.
-- Set both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to enable Google sign-in. Register `http://localhost:3000/api/auth/callback/google` for local development or the equivalent HTTPS URL for your deployment. Google and password accounts have separate histories even if the email matches.
-- Set `DATABASE_URL` to a PostgreSQL connection URL to use PostgreSQL instead of JSON. Keep it server-side; never use a `NEXT_PUBLIC_` prefix or commit its value. In Supabase, use the project Connect dialog to choose a connection string: use Direct where the runtime supports IPv6, or the Shared Pooler session mode from IPv4-only networks. For serverless deployments use the pooler's transaction mode and ensure the deployed server location/network can reach it. Reserved characters in the password must be percent-encoded. This app requires TLS and disables prepared statements for transaction-pooler compatibility. The database role needs permission to create the `preflight_accounts` and `preflight_history` tables and index on first use; alternatively, run [`sql/001_preflight_storage.sql`](sql/001_preflight_storage.sql) with an appropriately privileged role. Switching backends does not migrate existing records.
+## Dashboard
 
-To verify connectivity locally without printing the URL or password, put `DATABASE_URL` in the ignored root `.env` file and run `npm run check:db`. The check executes `SELECT 1` over TLS, prints only success/failure and safe next steps, and never logs the caught driver error. Restart the Next.js server after changing the value: Next loads environment files at the project root, and this server-side connection setting is captured when storage initializes.
+- **Paste Configs** accepts environment templates, JS/TS snippets, proxy config, SQL and `package.json`. Paste sanitized text or choose a file up to 1 MiB. Set the expected port and indicate lockfile presence. Checks update as you edit. Presets replace the current inputs.
+- **Scan GitHub Repo** accepts a public `https://github.com/owner/repo` URL, optional branch and expected port. A blank branch selects the default. The server fetches the public tree anonymously and inspects selected files in memory. It checks lockfile presence from the tree.
+- **Results View** filters findings by severity and expands each fix. **Export JSON Report** downloads details. **Copy Markdown Summary** uses the clipboard on localhost or HTTPS.
 
-The API routes use the PostgreSQL backend automatically whenever `DATABASE_URL` is present: registration and Credentials sign-in use `preflight_accounts`, and `/api/history` uses `preflight_history`. When unset, they use the local JSON-file fallback. Database-related API failures return generic retryable errors and do not include driver messages or connection details. Schema creation is idempotent and happens on the first storage request.
+**Read the score with the coverage.** Each checked category contributes its worst result (100 for pass, 50 for warn, 0 for fail). The dashboard rounds their average. A clean SQL snippet alone can score 100 with only one category checked. CLI and repository scans also check for missing inputs.
 
-Troubleshooting: first verify `npm run check:db`. A successful connection with API failures usually means the configured role lacks table/index creation permissions; run the SQL script or grant those permissions. If it fails, check that the URL is the database connection string (not the Supabase project/API URL), the host/port and selected pooler mode match the deployment network, the password is current and percent-encoded, and outbound connectivity is allowed.
+GitHub scans allow 40 files, including up to 15 source files, with a 100 KiB limit per file and a 20-second network timeout. The report includes `repo`, `branch`, `filesScanned` and `skippedFiles`. A partial scan can miss a reference or declaration. Use the CLI on a checkout for broader coverage or when GitHub rate-limits public requests.
+
+### Demo Account
+
+You can try both scan modes as a guest. To explore saved history on a local installation, [register a test account](http://localhost:3000/register), select **Load Broken Preset**, then choose **Results View → Save to History**.
+
+### Accounts and history
+
+After signing in, choose **Save to History** on a manual or GitHub report. Open [History](http://localhost:3000/history) to expand, download or delete your saved summaries. Guests can scan and export. Saving requires an explicit action and an authenticated session.
+
+By default, the server stores account details, bcrypt password hashes and per-user summaries in the ignored `.data/` directory. This demo mode requires one process and a writable, persistent filesystem. Without a configured signing secret, a restart invalidates local sessions. Switching storage backends does not migrate existing records.
+
+### AI Junior Assistant
+
+In **Paste Configs**, expand **Ask AI Assistant**. A shortcut or **Ask AI** sends the active snippet, your question and up to 20 relevant rule IDs with severities and line numbers through the server to OpenRouter. Input limits are 12,000 characters for the tab and 1,000 for the question. Review the answer before applying changes.
+
+The environment tab sends only key names. Remove confidential details from other snippets and questions before asking. The assistant is optional and available to guests. Set request limits and a provider spending cap before enabling it on a public deployment.
 
 ## CLI
 
@@ -38,21 +67,27 @@ npm run check -- --dir ../my-service --port 8080
 npm run --silent check -- --dir ../my-service --format json --fail-on warn > report.json
 ```
 
-Use npm's `--silent` for JSON so the npm command banner stays out of stdout. Save the report outside the scanned source files. The legacy `npm run check -- ../my-service 8080` form still works.
+Use `--silent` to keep npm's banner out of JSON. Save reports outside the target. The positional form `npm run check -- ../my-service 8080` also works.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `--dir` | `.` | Target directory |
-| `--port` | `3000` | Expected application listener, 1–65535 |
-| `--format` | `text` | Terminal text with color when supported, or `json` |
-| `--fail-on` | `fail` | Exit 1 on failures, or on warnings too with `warn` |
+| `--port` | `3000` | Expected app port from 1 to 65535 |
+| `--format` | `text` | Human-readable `text` or machine-readable `json` |
+| `--fail-on` | `fail` | Use `warn` to block warnings as well as failures |
 | `--help` | | Print usage |
 
-Exit 0 means the selected threshold was not reached. Exit 2 indicates a command, configuration or read error. Diagnostics go to stderr. The report contains `status`, `counts` and `results`. Each result includes a stable rule ID, category, severity, message, suggestion and relative file. Line numbers start at 1 when a location is available. SQL findings also include the statement type.
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No finding reached the selected threshold. Warnings are allowed by default. |
+| `1` | A check failed, or a warning crossed the `--fail-on warn` threshold. |
+| `2` | Invalid arguments, invalid configuration or a filesystem error. Diagnostics go to stderr. |
+
+The JSON report has `status`, `counts` and `results`. Each finding has a rule ID, category, severity, message, suggestion and relative file. Locations use one-based lines when available. SQL findings also identify the statement.
 
 ### Project settings
 
-Optionally create `.preflightrc.json` in the target root. All three settings are optional arrays of strings.
+Add an optional `.preflightrc.json` to the target root. Use exact rule IDs, root-relative path globs and key names. Suppressions apply before counts and exit status are calculated. Ignoring a manifest or template can itself cause missing-input findings.
 
 ```json
 {
@@ -62,51 +97,72 @@ Optionally create `.preflightrc.json` in the target root. All three settings are
 }
 ```
 
-Use exact rule IDs from the report. Suppression removes matching findings before counts and exit status are calculated. Path patterns are relative to the root and support globs. Ignored files are excluded from the scanner inputs, so ignoring a manifest or declaration file can trigger missing-input checks.
-
 The CLI skips symlinks, live environment files, test/spec sources, declaration files and directories named `node_modules`, `.git`, `.next`, `dist`, `build`, `coverage`, `tests`, `__tests__` or `out`.
 
-## What gets checked
+## Architecture
 
-- **Environment** — Use blank assignments in the root `.env.example`. Only names and declaration locations are used. The scanner understands quotes, multiline assignments, inline comments, dot and literal bracket references on `process.env` and `import.meta.env`. Missing keys fail and unused declarations warn. NODE_ENV, PORT, HOME and PWD are ignored. Dynamic keys cannot be resolved.
-- **Proxy** — Nginx and Apache HTTP(S) directives in `.conf` and `.htaccess` files are compared with one expected port. Named Nginx upstreams are resolved across files. Missing Host, X-Forwarded-For or X-Forwarded-Proto headers and missing health checks warn. These are static hints. External checks, includes and runtime variables can require manual review.
-- **Migrations** — SQL files are checked for DROP TABLE, DROP DATABASE, TRUNCATE, ALTER TABLE DROP COLUMN and DELETE FROM or UPDATE without a same-level WHERE. Comments and quoted text are skipped. Review dialect-specific syntax, generated SQL and the selectivity of filters manually.
-- **Package** — The root package.json needs a name, version, build/start/test scripts and a Node semver range that overlaps Node 20.19.0 or newer. This tests compatibility with the supported range, not a particular deployment host. Empty or placeholder scripts, missing production dependencies and missing npm, Yarn, pnpm or Bun lockfiles warn. Only lockfile presence is checked.
+| Location | Responsibility |
+| --- | --- |
+| [`src/core/`](src/core/) | Pure TypeScript scanners and report aggregation. Takes strings and metadata, with no filesystem, network or browser access. |
+| [`src/cli/`](src/cli/) | Walks the target, applies ignore settings, sends inputs to the core and formats output and exit codes. |
+| [`src/app/`](src/app/) | Next.js App Router and Tailwind CSS dashboard. Manual scans run in the browser. Route handlers handle public GitHub fetches, AI requests, authentication and history. |
+| [`src/lib/`](src/lib/) | Validates requests, limits AI and history data, and implements JSON and PostgreSQL storage. |
+| [`tests/`](tests/) | Vitest coverage for rules, CLI behavior, API boundaries and dashboard interactions. |
 
-## Dashboard
+## Server configuration
 
-Run `npm run dev` and open the [landing page](http://localhost:3000) or [interactive dashboard](http://localhost:3000/dashboard). Use `npm start` after a production build.
+[`.env.example`](.env.example) lists blank assignments. Configure only the features you need through server-side deployment settings or an ignored `.env.local` for development. Restart the server after changes. Never prefix a secret with `NEXT_PUBLIC_`.
 
-Choose **Paste Configs** for local checks. The workspace starts empty. Paste sanitized text or select a local file up to 1 MiB in any tab. Checks run as you edit. Set the application port and indicate lockfile presence under package.json. Never supply real credentials. The environment tab accepts only `.env.example`, `.env.sample` and `.env.template` files and strips assignment values. Files are read locally without network uploads or persistent storage. Reports use standard file labels for each tab. The optional presets replace all inputs with editable examples. **Clear** removes all inputs.
+| Setting | When to set it |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string for persistent accounts and history. Leave unset for the local JSON store. |
+| `AUTH_SECRET` | Strong random signing secret shared by all instances. Required for production registration. `NEXTAUTH_SECRET` is the legacy fallback. |
+| `AUTH_URL` | Public HTTPS origin in production. The app uses it to enable secure cookies. Validate host and forwarding headers at the trusted proxy. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Set both to enable Google sign-in. Register `/api/auth/callback/google` on the app origin. Google and password identities have separate histories. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | The key enables AI requests. The optional model defaults to `openai/gpt-4.1-mini`. |
 
-Switch to **Results View** to focus on the findings. Manual checks cover only supplied categories. App Code and the environment template share one category. The score averages the worst outcome per checked category (100% for pass, 50% for warn, 0% for fail) and rounds to the nearest integer. Check the coverage count before interpreting a partial score. CLI and repository scans check the whole project for missing inputs. GitHub scans return an error if no supported text files could be inspected.
+## Supabase PostgreSQL
 
-Select a severity to filter the report. Expand any finding for a suggestion and rule ID. **Export JSON Report** downloads the full report. **Copy Markdown Summary** copies the full result for a pull request and requires clipboard access on localhost or HTTPS.
+Preflight uses Auth.js for identity and a server-side PostgreSQL connection for persistence. It does not require Supabase Auth or browser access to database tables.
 
-### AI Junior Assistant
+1. In Supabase, open **Connect** and select a [PostgreSQL connection method](https://supabase.com/docs/guides/database/connecting-to-postgres). Use direct for a persistent IPv6-capable server, session pooling for IPv4-only hosts, or transaction pooling for serverless workloads. Percent-encode reserved characters in the password. The driver requires TLS and disables prepared statements.
+2. Before connecting the app, disable automatic Data API exposure for these tables. Run [`sql/001_preflight_storage.sql`](sql/001_preflight_storage.sql) in the SQL Editor. The server also issues idempotent table and index creation statements on first use. Ensure its role has the necessary schema and ownership permissions.
+3. Keep both tables server-only. The schema script creates tables and an index but does not configure row-level security. Follow [Supabase's Data API guide](https://supabase.com/docs/guides/api/securing-your-api) to restrict grants. For a server connection running as the table owner, apply the following in the SQL Editor. A different runtime role needs its own scoped access.
 
-Set `OPENROUTER_API_KEY` in the server environment or in the ignored root `.env` for local development, then restart the server. Optionally set `OPENROUTER_MODEL` to override the default [GPT-4.1 Mini](https://openrouter.ai/openai/gpt-4.1-mini) model. Keep `.env.example` blank. Without an API key, scanning still works and AI requests return a configuration hint.
-
-In **Paste Configs → Input Mode**, expand **Ask AI Assistant** below the active editor. Select a shortcut or type a question and press **Ask AI**. Only these actions send a request. The server forwards the active snippet, up to 20 relevant rule IDs with severities and line numbers, and the question to [OpenRouter Chat Completions](https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request). For environment templates, only key names are included. Remove credentials and private information from other snippets and questions before asking. The assistant accepts 12,000 characters of input and a 1,000-character question.
-
-Review suggestions before applying them. **Copy Suggestion** copies the answer without editing the input. AI requests and replies are excluded from scan history. The endpoint is also available to guests, so configure request limits at your reverse proxy and a spending limit on your OpenRouter key before exposing it publicly.
-
-### Scan GitHub Repo
-
-Enter a public GitHub repository URL in the dashboard, optionally specify the branch and expected port, then select **Scan Repo**. Leaving the branch blank selects the repository's default branch. The port defaults to 3000.
-
-The dashboard sends only those options to `POST /api/scan-repo`. Example request body
-
-```json
-{
-  "repoUrl": "https://github.com/amaansiddqui/preflight-deploy-checker",
-  "branch": "main",
-  "port": 3000
-}
+```sql
+BEGIN;
+REVOKE ALL ON TABLE public.preflight_accounts, public.preflight_history
+  FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.preflight_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.preflight_history ENABLE ROW LEVEL SECURITY;
+COMMIT;
 ```
 
-The server reads the public GitHub tree anonymously and checks selected files in memory. It does not send pasted inputs, forward credentials, follow redirects or download lockfile contents. Only `.env.example`, `.env.sample` and `.env.template` are eligible environment files. Assignment values are stripped before scanning.
+4. Set `DATABASE_URL` on the server. Run `npm run check:db` in a configured environment to test `SELECT 1` over TLS. This checks connectivity only. Restart the app, register a test account and save, reopen and delete a scan to verify table access.
 
-The report adds `repo`, `branch`, `filesScanned` and `skippedFiles`. Limits are 40 files total, up to 15 JavaScript or TypeScript sources, 100 KiB per file and a 20-second network timeout. The scan uses the root package and lockfiles, merges template declarations, checks proxy configs and inspects SQL under migrations, db and sql directories. Files excluded by the allowlist and lockfile metadata are outside both counts.
+| Table | Schema |
+| --- | --- |
+| `public.preflight_accounts` | `email text PRIMARY KEY`, `id uuid UNIQUE NOT NULL`, `name text NOT NULL`, `password_hash text NOT NULL` |
+| `public.preflight_history` | `owner_id text NOT NULL`, `id uuid PRIMARY KEY`, `summary jsonb NOT NULL` |
 
-The badge marks a partial scan when eligible files were skipped due to limits or binary content. Missing or unused keys may reflect incomplete coverage. Use the CLI on a local checkout for broader coverage or when GitHub rate limits anonymous requests.
+The history index sorts each owner's summaries by descending `summary->>'timestamp'`. The owner is a text identity because Google IDs and local UUIDs share this table. If connectivity succeeds but registration fails, check the signing secret, role permissions and table ownership.
+
+## Security and privacy
+
+- **Environment checks** compare key names only. The CLI reads the root `.env.example` and skips live environment files. The dashboard and GitHub scanner accept only `.env.example`, `.env.sample` and `.env.template` as environment files. Template values are stripped before analysis and excluded from reports and logs.
+- **Manual scans** run in browser memory. Ordinary edits and file selection do not upload inputs. GitHub scans send the repository options to the server. AI requests and history saves are separate actions.
+- **History** accepts up to 2,000 allowlisted findings. The server validates the source, recomputes counts and score, and adds a record ID and timestamp. It saves rule IDs, categories, severities and source metadata, including the public repo and branch when applicable. It excludes code, environment keys and values, paths, free-form messages and AI conversations.
+- **Logs and exports** have different audiences. The app suppresses database parameters and credential values in diagnostics. Detailed JSON and Markdown reports can contain paths and missing key names. Review them before sharing. Never submit live credentials as input.
+- **Git** ignores `.env*` except `.env.example`, local `.data/` storage and `.vscode/settings.json`. Keep every tracked template blank. Ignore rules cannot remove secrets from older commits.
+
+## Verification and CI
+
+```sh
+npm test
+npm run build
+npm start
+```
+
+[GitHub Actions](.github/workflows/ci.yml) runs `npm ci`, `npm test` and `npm run build` on Ubuntu with Node.js 22 for every push and pull request, including those targeting `main`. The suite uses fixtures and mocked external services. A green build does not verify a deployed database, OAuth callback or OpenRouter account.
+
+For the Build with Codex challenge, see the [problem statement](docs/01-understand.md), [implementation plan](docs/02-plan.md) and [lifecycle evidence template](docs/codex-evidence-pack.md).

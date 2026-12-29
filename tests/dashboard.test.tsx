@@ -15,6 +15,21 @@ afterEach(() => {
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const tab = (name: string) => screen.getByRole("tab", { name });
 
+test("the privacy lock explains manual scans and switches to the server notice for GitHub", () => {
+  render(<Dashboard/>);
+  const lock = screen.getByLabelText("Scan privacy");
+  const details = lock.closest("details");
+  expect(details?.open).toBe(false);
+  fireEvent.click(lock);
+  expect(details?.open).toBe(true);
+  expect(details?.textContent).toContain("Optional AI requests use OpenRouter");
+  fireEvent.click(button("Scan GitHub Repo"));
+  expect(screen.queryByLabelText("Scan privacy")).toBeNull();
+  expect(screen.getByText("Public GitHub · Server scan")).toBeTruthy();
+  fireEvent.click(button("Paste Configs"));
+  expect(screen.getByLabelText("Scan privacy").closest("details")?.open).toBe(false);
+});
+
 test("sample presets, filtering, expandable suggestions, theme and reset", () => {
   render(<Dashboard/>);
   expect(screen.getByText("No inputs")).toBeTruthy();
